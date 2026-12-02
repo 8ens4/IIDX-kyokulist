@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IIDX 選曲リクエスト</title>
+<style>
+:root{--bg:#f6f6f9;--card:#fff;--tx:#1b1b22;--sub:#6b6b7a;--ac:#5b4bdb;--bd:#e0e0ea}
+@media (prefers-color-scheme:dark){:root{--bg:#15151b;--card:#1f1f28;--tx:#ececf4;--sub:#9a9aac;--ac:#8f82ff;--bd:#32323f;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:720px;margin:0 auto;padding:12px}
+h1{font-size:18px;margin:4px 0 10px}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--bd);background:var(--card);border-radius:8px;padding:8px 12px;cursor:pointer}
+button.on,button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button:disabled{opacity:.6}
+input,select{width:100%;border:1px solid var(--bd);background:var(--card);border-radius:8px;padding:8px}
+.row{display:flex;gap:6px;margin-bottom:8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:8px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.t{font-weight:600;word-break:break-all}.sub{color:var(--sub);font-size:12px}
+.lv{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+.lv button{padding:3px 10px;font-size:13px}.lv button.pri{border-radius:6px}
+.done{opacity:.5;text-decoration:line-through}
+.badge{background:var(--ac);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;margin-left:4px}
+.hide{display:none}.err{color:#d33;font-size:13px}
+.acts{display:flex;gap:6px}
+</style></head><body><main>
+<h1>🎹 IIDX 選曲リクエスト</h1>
+<div class="tabs"><button id="tb1" class="on">曲リスト</button><button id="tb2">リクエスト<span id="cnt" class="badge">0</span></button></div>
+<div id="err" class="err"></div>
+
+<section id="p1">
+  <div class="row"><input id="who" placeholder="あなたの名前(リクエスト時に表示)" maxlength="20"></div>
+  <div class="row"><input id="q" placeholder="曲名・ジャンルで検索"></div>
+  <div class="row"><select id="lvf"></select><select id="vf"></select></div>
+  <div id="list"></div>
+</section>
+
+<section id="p2" class="hide">
+  <div id="queue"></div>
+  <p class="sub">5秒ごとに自動で更新されます。</p>
+</section>
+
+<p style="text-align:center;margin-top:20px"><button id="adm" class="sub">管理</button></p>
+</main>
+<script>
+(function(){
+var API="https://script.google.com/macros/s/AKfycbzFxZ75Uc-QWfkAfhsBp9GI5JYzps05AZLaNAq5BPsbIEK2XsBhnSr6uErLkRztwnHW/exec";
+// 曲データ: 曲名, ジャンル, バージョン, SPN, SPH, SPA(無ければ0)
+var SONGS=[
+ {t:"サンプル曲A",g:"SAMPLE",v:"1st",n:5,h:8,a:10},
+ {t:"サンプル曲B",g:"SAMPLE",v:"2nd",n:6,h:9,a:11},
+ {t:"サンプル曲C",g:"SAMPLE",v:"3rd",n:7,h:10,a:12}
+];
+var reqs=[],sent={},key="",adminOn=false;
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null}
+function tab(n){$("p1").classList.toggle("hide",n!=1);$("p2").classList.toggle("hide",n!=2);$("tb1").classList.toggle("on",n==1);$("tb2").classList.toggle("on",n==2)}
+$("tb1").onclick=function(){tab(1)};$("tb2").onclick=function(){tab(2)};
+$("who").value=ls("iidx_name")||"";$("who").onchange=function(){ls("iidx_name",$("who").value)};
+key=ls("iidx_key")||"";adminOn=!!key;
+
+function fill(){
+  var lv={},vs={};
+  SONGS.forEach(function(s){[s.n,s.h,s.a].forEach(function(x){if(x)lv[x]=1});if(s.v)vs[s.v]=1});
+  $("lvf").innerHTML='<option value="">レベル: すべて</option>'+Object.keys(lv).sort(function(a,b){return a-b}).map(function(x){return'<option value="'+esc(x)+'">☆'+esc(x)+'</option>'}).join("");
+  $("vf").innerHTML='<option value="">バージョン: すべて</option>'+Object.keys(vs).map(function(x){return'<option>'+esc(x)+'</option>'}).join("");
+}
+function lvs(s){return[["N",s.n],["H",s.h],["A",s.a]].filter(function(x){return x[1]}).map(function(x){return"<span>"+x[0]+" ☆"+esc(x[1])+"</span>"}).join("")}
+function lvText(s){return[s.n,s.h,s.a].map(function(x){return x||"-"}).join("/")}
+function render(){
+  var q=$("q").value.toLowerCase(),lf=$("lvf").value,vf=$("vf").value;
+  var waiting={};reqs.forEach(function(r){if(r.st!=="done")waiting[r.title+"|"+r.lv]=1});
+  var out=SONGS.map(function(s,i){return{s:s,i:i}}).filter(function(o){var s=o.s;
+    if(q&&(s.t+" "+s.g).toLowerCase().indexOf(q)<0)return false;
+    if(vf&&s.v!==vf)return false;
+    if(lf&&[s.n,s.h,s.a].map(String).indexOf(lf)<0)return false;return true}).slice(0,100);
+  $("list").innerHTML=out.length?out.map(function(o){var s=o.s;
+    var btns=[["N",s.n],["H",s.h],["A",s.a]].filter(function(x){return x[1]}).map(function(x){
+      var lab=x[0]+" ☆"+x[1],dis=sent[s.t+"|"+lab]||waiting[s.t+"|"+lab];
+      return'<button class="pri" data-i="'+o.i+'" data-c="'+x[0]+'"'+(dis?" disabled":"")+'>'+esc(lab)+(dis?" ✓":"")+'</button>'}).join("");
+    return'<div class="card"><div><div class="t">'+esc(s.t)+'</div><div class="sub">'+esc(s.g)+" / "+esc(s.v)+'</div><div class="lv">'+btns+'</div></div></div>'}).join(""):'<p class="sub">該当する曲がありません</p>';
+  if(out.length==100)$("list").insertAdjacentHTML("beforeend",'<p class="sub">先頭100件を表示中。検索で絞り込んでください。</p>');
+}
+["q","lvf","vf"].forEach(function(i){$(i).oninput=render;$(i).onchange=render});
+
+function post(body){
+  return fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
+}
+function load(){
+  fetch(API).then(function(r){return r.json()}).then(function(l){
+    l.sort(function(a,b){return a.at-b.at});reqs=l;$("err").textContent="";rq();render()
+  }).catch(function(){$("err").textContent="通信できませんでした。電波の状態を確認してください。"});
+}
+$("list").onclick=function(e){
+  var b=e.target.closest("button[data-i]");if(!b||b.disabled)return;
+  var s=SONGS[+b.getAttribute("data-i")],c=b.getAttribute("data-c");
+  var lv={N:s.n,H:s.h,A:s.a}[c],lab=c+" ☆"+lv,k=s.t+"|"+lab,old=b.textContent;
+  b.disabled=true;b.textContent="送信中…";sent[k]=1;
+  post({action:"add",name:$("who").value||"名無し",title:s.t,lv:lab})
+   .then(function(){load()})
+   .catch(function(){delete sent[k];b.disabled=false;b.textContent=old;$("err").textContent="送信できませんでした。もう一度試してください。"});
+};
+function fmt(t){var d=new Date(+t);if(isNaN(d))return"";return d.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}
+function rq(){
+  $("cnt").textContent=reqs.filter(function(r){return r.st!=="done"}).length;
+  $("queue").innerHTML=reqs.length?reqs.map(function(r,n){var d=r.st==="done";
+    return'<div class="card"><div class="'+(d?"done":"")+'"><div class="t">'+(n+1)+". "+esc(r.title)+'</div><div class="sub">'+esc(r.name)+" ・ "+esc(r.lv)+" ・ "+esc(fmt(r.at))+'</div></div>'+
+    (adminOn?'<div class="acts"><button data-d="'+esc(r.id)+'" data-s="'+(d?"wait":"done")+'">'+(d?"戻す":"完了")+'</button><button data-x="'+esc(r.id)+'">削除</button></div>':(d?'<span class="sub">済</span>':""))+'</div>'}).join(""):'<p class="sub">リクエストはまだありません</p>';
+}
+$("queue").onclick=function(e){
+  var d=e.target.closest("button[data-d]"),x=e.target.closest("button[data-x]");
+  if(d)post({action:"done",key:key,id:d.getAttribute("data-d"),st:d.getAttribute("data-s")}).then(load);
+  if(x&&confirm("このリクエストを削除しますか?"))post({action:"del",key:key,id:x.getAttribute("data-x")}).then(load);
+};
+$("adm").onclick=function(){
+  if(adminOn){adminOn=false;key="";ls("iidx_key","");rq();return}
+  var k=prompt("管理用の合言葉を入力してください");
+  if(k){key=k;adminOn=true;ls("iidx_key",k);rq()}
+};
+fill();render();rq();load();setInterval(load,5000);
+})();
+</script></body></html>
