@@ -68,8 +68,9 @@ input,select{width:100%;border:1px solid var(--bd);background:var(--card);border
   <div id="dt" class="t"></div><div id="ds" class="sub"></div>
   <div id="di" class="info"></div>
   <div id="dnw"><label for="dn">あなたの名前</label><input id="dn" maxlength="20" placeholder="名前"></div>
-  <label for="da" id="dal">配置オプション</label><select id="da"></select>
-  <label for="dg" id="dgl">ゲージオプション</label><select id="dg"></select>
+  <div id="dkw" class="hide"><label for="dk">管理用の合言葉</label><input id="dk" type="password" autocomplete="off"></div>
+  <div id="dop"><label for="da" id="dal">配置オプション</label><select id="da"></select>
+  <label for="dg" id="dgl">ゲージオプション</label><select id="dg"></select></div>
   <div class="row"><button id="dno">キャンセル</button><button id="dok" class="pri">リクエストする</button></div>
 </div></div>
 
@@ -84,7 +85,7 @@ var CH=["N","H","A","L"];
 var NO="指定なし";
 var ARR=[NO,"正規","MIRROR","RANDOM","R-RANDOM","S-RANDOM"];
 var GAU=[NO,"EASY","NORMAL","HARD","EX HARD"];
-var lastHtml="",reqs=[],sent={},key="",adminOn=false,shown=100,sig="",ctx=null,byTitle={};
+var lastQ="",lastHtml="",reqs=[],sent={},key="",adminOn=false,shown=100,sig="",ctx=null,byTitle={};
 var $=function(i){return document.getElementById(i)};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null}
@@ -141,6 +142,7 @@ function load(){
 }
 function parseOpt(s){var p=String(s||"").split("|");return[ARR.indexOf(p[0])<0?NO:p[0],GAU.indexOf(p[1])<0?NO:p[1]]}
 function fmtOpt(s,none){var o=parseOpt(s),p=[];if(o[0]!==NO)p.push(o[0]);if(o[1]!==NO)p.push(o[1]+"ゲージ");return p.length?p.join("・"):none}
+function mode_(m){$("dnw").classList.toggle("hide",m!=="req");$("dop").classList.toggle("hide",m==="del"||m==="key");$("dkw").classList.toggle("hide",m!=="key")}
 function open_(c){ctx=c;$("dlg").classList.remove("hide")}
 function close_(){ctx=null;$("dlg").classList.add("hide")}
 $("dno").onclick=close_;
@@ -152,7 +154,7 @@ $("list").onclick=function(e){
   var lab=CH[ci]+" ☆"+c[0],last=parseOpt(ls("iidx_opt"));
   $("dt").textContent=s[0];$("ds").textContent=s[1];
   $("di").innerHTML='<span class="mini c'+c[3]+'">'+esc(lab)+" ・ "+CL[c[3]]+'</span><span class="sub">'+esc(info(c))+'</span>';
-  $("dnw").classList.remove("hide");$("dn").value=ls("iidx_name")||"";
+  mode_("req");$("dn").value=ls("iidx_name")||"";
   $("da").value=last[0];$("dg").value=last[1];
   $("dal").textContent="配置オプション";$("dgl").textContent="ゲージオプション";
   $("dok").textContent="リクエストする";
@@ -165,6 +167,10 @@ $("dok").onclick=function(){
     var k=c.title+"|"+c.lab;sent[k]=1;c.btn.disabled=true;close_();
     post({action:"add",name:name,title:c.title,lv:c.lab,opt:opt}).then(load)
      .catch(function(){delete sent[k];c.btn.disabled=false;$("err").textContent="送信できませんでした。もう一度試してください。"});
+  }else if(c.mode==="del"){
+    close_();post({action:"del",key:key,id:c.id}).then(load);
+  }else if(c.mode==="key"){
+    var k=$("dk").value;close_();if(k){key=k;adminOn=true;ls("iidx_key",k);lastQ="";rq()}
   }else{
     close_();post({action:"done",key:key,id:c.id,st:"done",copt:opt}).then(load);
   }
@@ -172,7 +178,7 @@ $("dok").onclick=function(){
 
 function rq(){
   $("cnt").textContent=reqs.filter(function(r){return r.st!=="done"}).length;
-  $("queue").innerHTML=reqs.length?reqs.map(function(r,n){var d=r.st==="done",s=SONGS[byTitle[r.title]],tag="";
+  var qh=reqs.length?reqs.map(function(r,n){var d=r.st==="done",s=SONGS[byTitle[r.title]],tag="";
     var cl=0,m=String(r.lv||"").charAt(0),ci=CH.indexOf(m);
     if(s&&ci>=0&&s[4][ci])cl=s[4][ci][3];
     tag='<span class="mini c'+cl+'">'+esc(r.lv)+'</span>';
@@ -181,6 +187,7 @@ function rq(){
     '<div class="sub">希望: '+esc(fmtOpt(r.opt,"オプション指定なし"))+'</div>'+
     (d?'<div class="sub ok">実績: '+esc(fmtOpt(r.copt,"オプション記録なし"))+'</div>':"")+'</div>'+
     (adminOn?'<div class="acts">'+(d?'<button data-b="'+esc(r.id)+'">戻す</button>':'<button class="pri" data-d="'+esc(r.id)+'">完了</button>')+'<button data-x="'+esc(r.id)+'">削除</button></div>':(d?'<span class="sub">済</span>':""))+'</div></div>'}).join(""):'<p class="sub">リクエストはまだありません</p>';
+  if(qh!==lastQ){lastQ=qh;$("queue").innerHTML=qh}
 }
 function fmt(t){var d=new Date(+t);if(isNaN(d))return"";return d.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}
 $("queue").onclick=function(e){
@@ -188,16 +195,18 @@ $("queue").onclick=function(e){
   if(d){var id=d.getAttribute("data-d"),r=reqs.filter(function(z){return z.id===id})[0];if(!r)return;
     var o=parseOpt(r.opt);
     $("dt").textContent=r.title;$("ds").textContent=r.name+" ・ "+r.lv;$("di").innerHTML="";
-    $("dnw").classList.add("hide");$("da").value=o[0];$("dg").value=o[1];
+    mode_("done");$("da").value=o[0];$("dg").value=o[1];
     $("dal").textContent="クリア時の配置オプション";$("dgl").textContent="クリア時のゲージオプション";
     $("dok").textContent="完了にする";open_({mode:"done",id:id})}
   if(b)post({action:"done",key:key,id:b.getAttribute("data-b"),st:"wait",copt:""}).then(load);
-  if(x&&confirm("このリクエストを削除しますか?"))post({action:"del",key:key,id:x.getAttribute("data-x")}).then(load);
+  if(x){var xid=x.getAttribute("data-x"),xr=reqs.filter(function(z){return z.id===xid})[0];if(!xr)return;
+    $("dt").textContent="このリクエストを削除しますか？";$("ds").textContent=xr.title+" ・ "+xr.lv+" ・ "+xr.name;$("di").innerHTML="";
+    mode_("del");$("dok").textContent="削除する";open_({mode:"del",id:xid})}
 };
 $("adm").onclick=function(){
-  if(adminOn){adminOn=false;key="";ls("iidx_key","");rq();return}
-  var k=prompt("管理用の合言葉を入力してください");
-  if(k){key=k;adminOn=true;ls("iidx_key",k);rq()}
+  if(adminOn){adminOn=false;key="";ls("iidx_key","");lastQ="";rq();return}
+  $("dt").textContent="管理モード";$("ds").textContent="合言葉を入力してください";$("di").innerHTML="";$("dk").value="";
+  mode_("key");$("dok").textContent="OK";open_({mode:"key"});
 };
 fill();render();rq();load();setInterval(load,5000);
 })();
